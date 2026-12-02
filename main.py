@@ -142,7 +142,7 @@ def main():
                         else:                                        
                             threshold -= step                                        
                         print(f"Threshold: {threshold:.1f} C")
-                    
+                        display(oled, temperature, humidity, pressure, "THRESHOLD SETTING", threshold)
                     #ulozenie clk na detekovanie
                     last_clk = now_clk
                     
@@ -153,7 +153,7 @@ def main():
                         while sw.value() == 0:
                             time.sleep(1)
                         break
-            
+            time.sleep(0.1)        
             #ulozenie clk na detekovanie
             last_clk = now_clk
 
