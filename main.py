@@ -17,19 +17,24 @@ FAN_HYSTERESIS = const(0.5)
 # adresy I2C periferii 
 BME280_ADDRESS = const(0x76)
 OLED_ADDRESS = const(0x3C)
-SOIL_DRY = 15187
-SOIL_WET = 1000
+
+# sonda ve vzduchu 
+SOIL_DRY = 960
+# sonda ve vode 
+SOIL_WET = 64
+
 #url toho co budeme pouzivat
 API_URL = "https://api.thingspeak.com/update"
 
+# funkce pro prepocet napeti z AD prevodniku na vlhkost pudy v procentech 
+#
 def computeMoisture(actMeasurement):
-    if actMeasurement > SOIL_DRY:
-        actMeasurement = SOIL_DRY
-    elif actMeasurement < SOIL_WET:
-        actMeasurement = SOIL_WET
+    print(actMeasurement)
+
+    
     return ((SOIL_DRY - actMeasurement)*100/(SOIL_DRY-SOIL_WET))
 
-
+# funkce pro vypis hodnot na OLED display
 def display(oled,temperature, humidity, moisture, status, threshold):
     oled.fill(0)
     oled.text("temp: {:.1f}".format(temperature), 0, 0)
@@ -39,11 +44,42 @@ def display(oled,temperature, humidity, moisture, status, threshold):
     oled.text("threshold: {:.1f}".format(threshold), 0, 48)
     oled.show()
 
+# funkce pro pripojeni k wifi
+def connect_wifi(wifi, oled, sw):
+    wifi.active(True)
+
+    if wifi.isconnected():
+        return True
+
+    oled.fill(0)
+    oled.text("Connecting WiFi", 0, 0)
+    oled.text("SW: skip", 0, 16)
+    oled.show()
+
+    wifi.connect(config.SSID, config.PSWD)
+
+    while not wifi.isconnected():
+        # zrusit pripojovani
+        if sw.value() == 0:
+            wifi.disconnect()  
+
+            # Pockat na pusteni tlacitka, aby stisk
+            # neaktivoval dalsi funkci v hlavni smycce.
+            while sw.value() == 0:
+                time.sleep_ms(20)
+
+            return False
+
+        time.sleep_ms(20)
+
+    return True
+
 
 def main():
-    # I2C
-    i2c = I2C(0, sda=Pin(4), scl=Pin(5), freq=100_000)
-    
+    # I2C s pretaktovanim 
+    i2c = I2C(0, sda=Pin(4), scl=Pin(5), freq=1_000_000)
+
+    # Wifi
     wifi = network.WLAN(network.STA_IF)
 
     # kontrola I2C adres 
@@ -52,8 +88,10 @@ def main():
         raise OSError(f"BME280 at {BME280_ADDRESS:#04x} was not detected")
     elif OLED_ADDRESS not in adresses:
         raise OSError(f"OLED at {OLED_ADDRESS:#04x} was not detected")
-    
+
+    # senzor vlhkosti puudy
     soilSenzor = ADC(Pin(26))
+
     # OLED display
     oled = SH1106_I2C(i2c)
 
@@ -69,53 +107,41 @@ def main():
     clk = Pin(10, Pin.IN, Pin.PULL_UP)
     dt = Pin(11, Pin.IN, Pin.PULL_UP)  
     sw = Pin(12, Pin.IN, Pin.PULL_UP) 
-
     threshold = 25 
     step = 0.5  
+
+    # casovani
     last_clk = clk.value()  
+                           
     try:
-        while True:
-            
-            if not wifi.isconnected():
-                oled.fill(0)
-                oled.text("WIFI CONECTING", 0, 12)
-                oled.show()
-                if not wifi_utils.connect(wifi, config.SSID, config.PSWD):
+
+        # pokus o pripojeni na wifi 
+        connected = connect_wifi(wifi, oled, sw)
+        if connected:
+            print("WiFi connected:", wifi.ifconfig()[0])
+        else:
+            print("Continuing without WiFi")
+        
+        # prvni cteni ze senzoru
+        print("Reading BME280; press Ctrl+C to stop.")
                     
-                    time.sleep(20)
-                    continue
-            else:
-                oled.fill(0)
-                oled.text("WIFI OK", 0, 12)
-                oled.show()
-                time.sleep(2)
-                break
-    except KeyboardInterrupt:
-        print("\nProgram stopped. Exiting...")
-        relay.value(0)
-        oled.fill(0)
-        oled.show()
-        wifi_utils.disconnect(wifi)
-    last_read = time.ticks_ms()    
-    temperature, humidity, pressure, _ = sensor.read_values()  
-    moisture = soilSenzor.read_u16()
-    print(moisture)
-    
-    if temperature >= threshold:
-        relay.value(1)
-        fanStatus = "FAN ON"
-    elif temperature <= threshold - FAN_HYSTERESIS:
-        relay.value(0)
-        fanStatus = "FAN OFF"
+        last_read = time.ticks_ms()    
+        temperature, humidity, pressure, _ = sensor.read_values()  
+        moisture = computeMoisture(soilSenzor.read_u16()) 
+        
+        # debuug
+        # print(soilSenzor.read_u16())
+        
+        if temperature >= threshold:
+            relay.value(1)
+            fanStatus = "FAN ON"
+        elif temperature <= threshold - FAN_HYSTERESIS:
+            relay.value(0)
+            fanStatus = "FAN OFF"
+        
+        display(oled,temperature, humidity, moisture, fanStatus, threshold)  
 
-    display(oled,temperature, humidity, moisture, fanStatus, threshold)                             
-    print("Reading BME280; press Ctrl+C to stop.")
-
-
-    try:
         while True:
-            
-            
             
             # aktualni stav CLK
             now_clk = clk.value()
@@ -126,8 +152,7 @@ def main():
                 #ked sa zmeni poloha encoderu a knoflik neni zmacknuty ideme do loopu                           
                 while sw.value() == 1:
                     #V tomto loope ak detekujeme znovu zmenu polohy encoderu dokym nezmackneme knoflik vtedy sa nam threshold setne a ideme von z loopu                            
-                    
-                    
+
                     #aktualny stav clk v loope na detekovanie novej polohy encoderu v loope
                     now_clk = clk.value()
                     
@@ -138,9 +163,7 @@ def main():
                         else:                                        
                             threshold -= step                                        
                         print(f"Threshold: {threshold:.1f} C")
-                    
-                        
-
+                        display(oled, temperature, humidity, moisture, "THRESHOLD SETTING", threshold)
                     #ulozenie clk na detekovanie
                     last_clk = now_clk
                     
@@ -154,7 +177,6 @@ def main():
             
             #ulozenie clk na detekovanie
             last_clk = now_clk
-            time.sleep_ms(150)
 
             if sw.value() == 0:                                              # 0 = tlacitko je stisknute
                 threshold = 25                                            	 # vratit vychozi hodnotu
@@ -186,32 +208,34 @@ def main():
                         f"Humidity: {humidity:.1f} %  "
                         f"Moisture: {moisture:.1f} %"
                     )
-                body = (
+
+                if wifi.isconnected(): 
+                    body = (
                      
-                        f"api_key={"QO057P79PKMMZJ7P"}"
-                        f"&field1={temperature}"
-                        f"&field2={humidity}"
-                        f"&field3={pressure}"
-                       )
-                response = None
-                try:
-                    response = urequests.post(
+                            f"api_key={"QO057P79PKMMZJ7P"}"
+                            f"&field1={temperature}"
+                            f"&field2={humidity}"
+                            f"&field3={pressure}"
+                        )
+                    response = None
+                    try:
+                        response = urequests.post(
                          
-                        API_URL,
-                        data=body,
-                        headers={"Content-Type": "application/x-www-form-urlencoded"},
-                                    )
-                except Exception as error:
-                                     print("Upload failed:", error)
-                finally:
-                    if response is not None:
-                        response.close()
+                            API_URL,
+                            data=body,
+                            headers={"Content-Type": "application/x-www-form-urlencoded"},)
+                        
+                    except Exception as error:
+                        print("Upload failed:", error)
 
-            
-
-
+                    finally:
+                        if response is not None:
+                            response.close()
+   
     except KeyboardInterrupt:
         print("\nProgram stopped. Exiting...")
+
+    finally:
         relay.value(0)
         oled.fill(0)
         oled.show()
