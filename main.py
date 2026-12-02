@@ -1,5 +1,4 @@
 from machine import I2C, Pin
-from machine import ADC, Pin
 from bme280 import BME280
 from sh1106 import SH1106_I2C
 from micropython import const
@@ -18,31 +17,15 @@ FAN_HYSTERESIS = const(0.5)
 BME280_ADDRESS = const(0x76)
 OLED_ADDRESS = const(0x3C)
 
-# sonda ve vzduchu 
-SOIL_DRY = 0
-# sonda ve vode 
-SOIL_WET = 0
-
 #url toho co budeme pouzivat
 API_URL = "https://api.thingspeak.com/update"
 
-# funkce pro prepocet napeti z AD prevodniku na vlhkost pudy v procentech 
-#
-def computeMoisture(actMeasurement):
-    print(actMeasurement)
-
-    if actMeasurement > SOIL_DRY:
-        actMeasurement = SOIL_DRY
-    elif actMeasurement < SOIL_WET:
-        actMeasurement = SOIL_WET
-    return ((SOIL_DRY - actMeasurement)*100/(SOIL_DRY-SOIL_WET))
-
 # funkce pro vypis hodnot na OLED display
-def display(oled,temperature, humidity, moisture, status, threshold):
+def display(oled,temperature, humidity, pressure, status, threshold):
     oled.fill(0)
     oled.text("temp: {:.1f}".format(temperature), 0, 0)
     oled.text("humidity: {:.1f}".format(humidity), 0, 12)
-    oled.text("moisture: {:.1f}".format(moisture), 0, 24)
+    oled.text("pressure: {:.1f}".format(pressure), 0, 24)
     oled.text(status, 0, 36)
     oled.text("threshold: {:.1f}".format(threshold), 0, 48)
     oled.show()
@@ -92,9 +75,6 @@ def main():
     elif OLED_ADDRESS not in adresses:
         raise OSError(f"OLED at {OLED_ADDRESS:#04x} was not detected")
 
-    # senzor vlhkosti puudy
-    soilSenzor = ADC(Pin(26))
-
     # OLED display
     oled = SH1106_I2C(i2c)
 
@@ -130,10 +110,6 @@ def main():
                     
         last_read = time.ticks_ms()    
         temperature, humidity, pressure, _ = sensor.read_values()  
-        moisture = computeMoisture(soilSenzor.read_u16()) 
-        
-        # debuug
-        # print(soilSenzor.read_u16())
         
         if temperature >= threshold:
             relay.value(1)
@@ -142,7 +118,7 @@ def main():
             relay.value(0)
             fanStatus = "FAN OFF"
         
-        display(oled,temperature, humidity, moisture, fanStatus, threshold)  
+        display(oled,temperature, humidity, pressure, fanStatus, threshold)  
 
         while True:
             
@@ -172,7 +148,7 @@ def main():
                     
                     #prerusenie loopu
                     if sw.value() == 0:
-                        display(oled, temperature, humidity, moisture, "THRESHOLD SET", threshold)       
+                        display(oled, temperature, humidity, pressure, "THRESHOLD SET", threshold)       
                         print("Threshold set!")
                         while sw.value() == 0:
                             time.sleep(1)
@@ -184,7 +160,7 @@ def main():
             if sw.value() == 0:                                              # 0 = tlacitko je stisknute
                 threshold = 25                                            	 # vratit vychozi hodnotu
                 print(f"Threshold reset: {threshold:.1f} C")
-                display(oled,temperature, humidity, moisture, "RESET THRESHOLD", threshold)
+                display(oled,temperature, humidity, pressure, "RESET THRESHOLD", threshold)
                 time.sleep_ms(300)                   
 
             # porovnání aktuálního času s posledním čtením, pokud je rozdíl větší než 5s provede se čtení senzoru
@@ -192,7 +168,6 @@ def main():
             newReading = time.ticks_diff(now, last_read) >= READ_INTERVAL_MS
             if newReading:
                 temperature, humidity, pressure, _ = sensor.read_values()
-                moisture = computeMoisture(soilSenzor.read_u16())
                 last_read = now
                 
 
@@ -205,11 +180,11 @@ def main():
                 fanStatus = "FAN OFF"
 
             if newReading: 
-                display(oled,temperature, humidity, moisture, fanStatus, threshold)
+                display(oled,temperature, humidity, pressure, fanStatus, threshold)
                 print(
                         f"Temperature: {temperature:.1f} C  "
                         f"Humidity: {humidity:.1f} %  "
-                        f"Moisture: {moisture:.1f} %"
+                        f"Pressure: {pressure:.1f} hPa"
                     )
 
                 if wifi.isconnected(): 
