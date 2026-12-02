@@ -63,7 +63,7 @@ def connect_wifi(wifi, oled, sw):
 
 def main():
     # I2C s pretaktovanim 
-    i2c = I2C(0, sda=Pin(4), scl=Pin(5), freq=400_000)
+    i2c = I2C(0, sda=Pin(4), scl=Pin(5), freq=1_000_000)
 
     # Wifi
     wifi = network.WLAN(network.STA_IF)
