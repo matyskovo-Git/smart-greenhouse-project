@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+
+<html lang="cs" data-content_root="../">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>main &#8212; Dokumentace pro smart-greenhouse-project 1.</title>
+    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=27fed22d" />
+    <script src="../_static/documentation_options.js?v=8ae76271"></script>
+    <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../_static/translations.js?v=22e1c300"></script>
+    <link rel="index" title="Rejstřík" href="../genindex.html" />
+    <link rel="search" title="Vyhledávání" href="../search.html" />
+   
+  <link rel="stylesheet" href="../_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <h1>Zdrojový kód pro main</h1><div class="highlight"><pre>
+<span></span><span class="sd">"""Měření prostředí a řízení ventilátoru chytrého skleníku.</span>
+
+<span class="sd">Aplikace pro Raspberry Pi Pico W s MicroPythonem používá BME280, OLED</span>
+<span class="sd">SH1106, otočný enkodér a relé. Naměřené hodnoty volitelně odesílá na</span>
+<span class="sd">ThingSpeak. Půdní sonda není součástí této verze.</span>
+
+<span class="sd">Rozdělení odpovědností</span>
+<span class="sd">------------------------------------------------------------</span>
+<span class="sd">* :func:`display` formátuje a odesílá obraz na OLED.</span>
+<span class="sd">* :func:`connect_wifi` připojuje síť s možností přeskočení tlačítkem SW.</span>
+<span class="sd">* :func:`main` inicializuje periferie a obsluhuje měření, SET a relé.</span>
+
+<span class="sd">Nastavení</span>
+<span class="sd">------------------------------------------------------------</span>
+<span class="sd">``READ_INTERVAL_MS`` je 5000 ms, ``FAN_HYSTERESIS`` je 0,5 °C.</span>
+<span class="sd">Výchozí teplotní práh je 25 °C a krok nastavování 0,5 °C.</span>
+<span class="sd">BME280 je očekáván na adrese 0x76 a OLED na 0x3C. Adresové konstanty</span>
+<span class="sd">slouží ke kontrole skenu; adresy samotných ovladačů určuje jejich implementace.</span>
+<span class="sd">Zapojení používá GP4/GP5 pro I²C, GP10/GP11/GP12 pro CLK/DT/SW</span>
+<span class="sd">a GP27 pro relé aktivní při logické 1.</span>
+
+<span class="sd">Časování a omezení</span>
+<span class="sd">------------------------------------------------------------</span>
+<span class="sd">Program je synchronní. Vnořený režim SET pozastaví nové měření, upload</span>
+<span class="sd">i vyhodnocení relé. Přenos OLED, HTTP a explicitní čekání mohou odložit</span>
+<span class="sd">obsluhu enkodéru. Zamýšlený interval čtení není časovou zárukou.</span>
+<span class="sd">I²C je v této verzi nastaveno na 1 MHz, nad specifikací 400 kHz SH1106.</span>
+<span class="sd">Po výpadku sítě není implementováno automatické opětovné připojení.</span>
+
+<span class="sd">Konfigurace</span>
+<span class="sd">------------------------------------------------------------</span>
+<span class="sd">Soukromý modul ``config`` poskytuje ``SSID``, ``PSWD``</span>
+<span class="sd">a ``THINGSPEAK_WRITE_API_KEY``. Importuje se i při provozu bez Wi-Fi.</span>
+<span class="sd">Vyžadovány jsou odpovídající školní ovladače ``bme280``, ``sh1106``</span>
+<span class="sd">a ``wifi_utils`` a dostupný modul ``urequests``.</span>
+
+<span class="sd">Sphinx načítá tento modul pomocí autodoc se zástupnými MicroPython importy.</span>
+<span class="sd">Import sám periférie neinicializuje; aplikaci spouští až volání :func:`main`.</span>
+<span class="sd">"""</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">machine</span><span class="w"> </span><span class="kn">import</span> <span class="n">I2C</span><span class="p">,</span> <span class="n">Pin</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">bme280</span><span class="w"> </span><span class="kn">import</span> <span class="n">BME280</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sh1106</span><span class="w"> </span><span class="kn">import</span> <span class="n">SH1106_I2C</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">micropython</span><span class="w"> </span><span class="kn">import</span> <span class="n">const</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">network</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">urequests</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">wifi_utils</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">config</span>
+
+<span class="c1"># Zamýšlená perioda měření; SET a synchronní operace ji mohou prodloužit.</span>
+<span class="n">READ_INTERVAL_MS</span> <span class="o">=</span> <span class="n">const</span><span class="p">(</span><span class="mi">5000</span><span class="p">)</span>  
+<span class="c1"># Vypnutí ventilátoru nastává o tuto hodnotu pod zapínacím prahem [°C].</span>
+<span class="n">FAN_HYSTERESIS</span> <span class="o">=</span> <span class="n">const</span><span class="p">(</span><span class="mf">0.5</span><span class="p">)</span>
+<span class="c1"># Očekávané adresy pro kontrolu přítomnosti periferií při startu.</span>
+<span class="n">BME280_ADDRESS</span> <span class="o">=</span> <span class="n">const</span><span class="p">(</span><span class="mh">0x76</span><span class="p">)</span>
+<span class="n">OLED_ADDRESS</span> <span class="o">=</span> <span class="n">const</span><span class="p">(</span><span class="mh">0x3C</span><span class="p">)</span>
+
+<span class="c1"># Veřejný endpoint služby; autorizační klíč patří do soukromé konfigurace.</span>
+<span class="n">API_URL</span> <span class="o">=</span> <span class="s2">"https://api.thingspeak.com/update"</span>
+
+<div class="viewcode-block" id="display">
+<a class="viewcode-back" href="../index.html#main.display">[dokumentace]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">display</span><span class="p">(</span><span class="n">oled</span><span class="p">,</span><span class="n">temperature</span><span class="p">,</span> <span class="n">humidity</span><span class="p">,</span> <span class="n">pressure</span><span class="p">,</span> <span class="n">status</span><span class="p">,</span> <span class="n">threshold</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Překreslí OLED posledními hodnotami, stavem a teplotním prahem.</span>
+
+<span class="sd">    Vymaže framebuffer a zapíše pět textových řádků na souřadnice</span>
+<span class="sd">    y = 0, 12, 24, 36 a 48. Čísla formátuje na jedno desetinné místo.</span>
+<span class="sd">    Metoda ``show()`` odešle obraz synchronně přes I²C.</span>
+
+<span class="sd">    :param oled: Inicializovaný ovladač s metodami ``fill``, ``text`` a ``show``.</span>
+<span class="sd">    :param float temperature: Teplota ve °C.</span>
+<span class="sd">    :param float humidity: Relativní vlhkost vzduchu v procentech.</span>
+<span class="sd">    :param float pressure: Atmosférický tlak v hPa podle použitého ovladače.</span>
+<span class="sd">    :param str status: Stav ventilátoru nebo hlášení režimu SET/reset.</span>
+<span class="sd">    :param float threshold: Nastavený teplotní práh ve °C.</span>
+<span class="sd">    :returns: ``None``.</span>
+<span class="sd">    :raises OSError: Při chybě přenosu I²C, pokud ji ovladač vyvolá.</span>
+
+<span class="sd">    .. note::</span>
+
+<span class="sd">       Funkce pouze zobrazuje předané hodnoty; nečte senzor ani nepřepíná</span>
+<span class="sd">       relé. Dlouhý text může být oříznut podle šířky OLED. Po dobu</span>
+<span class="sd">       synchronního přenosu neprobíhá dotazování enkodéru v hlavní smyčce.</span>
+<span class="sd">    """</span>
+    <span class="n">oled</span><span class="o">.</span><span class="n">fill</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+    <span class="n">oled</span><span class="o">.</span><span class="n">text</span><span class="p">(</span><span class="s2">"temp: </span><span class="si">{:.1f}</span><span class="s2">"</span><span class="o">.</span><span class="n">format</span><span class="p">(</span><span class="n">temperature</span><span class="p">),</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+    <span class="n">oled</span><span class="o">.</span><span class="n">text</span><span class="p">(</span><span class="s2">"humidity: </span><span class="si">{:.1f}</span><span class="s2">"</span><span class="o">.</span><span class="n">format</span><span class="p">(</span><span class="n">humidity</span><span class="p">),</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">12</span><span class="p">)</span>
+    <span class="n">oled</span><span class="o">.</span><span class="n">text</span><span class="p">(</span><span class="s2">"pressure: </span><span class="si">{:.1f}</span><span class="s2">"</span><span class="o">.</span><span class="n">format</span><span class="p">(</span><span class="n">pressure</span><span class="p">),</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">24</span><span class="p">)</span>
+    <span class="n">oled</span><span class="o">.</span><span class="n">text</span><span class="p">(</span><span class="n">status</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">36</span><span class="p">)</span>
+    <span class="n">oled</span><span class="o">.</span><span class="n">text</span><span class="p">(</span><span class="s2">"threshold: </span><span class="si">{:.1f}</span><span class="s2">"</span><span class="o">.</span><span class="n">format</span><span class="p">(</span><span class="n">threshold</span><span class="p">),</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">48</span><span class="p">)</span>
+    <span class="n">oled</span><span class="o">.</span><span class="n">show</span><span class="p">()</span></div>
+
+
+<div class="viewcode-block" id="connect_wifi">
+<a class="viewcode-back" href="../index.html#main.connect_wifi">[dokumentace]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">connect_wifi</span><span class="p">(</span><span class="n">wifi</span><span class="p">,</span> <span class="n">oled</span><span class="p">,</span> <span class="n">sw</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Připojí Pico k Wi-Fi, nebo umožní připojování přeskočit přes SW.</span>
+
+<span class="sd">    Aktivuje WLAN a při již existujícím spojení vrátí ``True``. Jinak</span>
+<span class="sd">    zobrazí připojování a zahájí spojení podle ``config.SSID``</span>
+<span class="sd">    a ``config.PSWD``. Stav sítě a SW kontroluje přibližně po 20 ms.</span>
+
+<span class="sd">    :param wifi: Objekt ``network.WLAN`` v režimu stanice.</span>
+<span class="sd">    :param oled: Inicializovaný ovladač OLED pro stavovou obrazovku.</span>
+<span class="sd">    :param sw: Vstup ``Pin`` s pull-up; stisk má hodnotu 0.</span>
+<span class="sd">    :returns: ``True`` při spojení; ``False`` po přeskočení tlačítkem.</span>
+<span class="sd">    :rtype: bool</span>
+<span class="sd">    :raises OSError: Pokud síťový nebo displejový ovladač ohlásí chybu.</span>
+
+<span class="sd">    Při přeskočení odpojí probíhající spojení a počká na uvolnění SW,</span>
+<span class="sd">    aby stejný stisk následně nevyvolal reset prahu. Nemá automatický</span>
+<span class="sd">    časový limit. Při nedostupné síti čeká až na spojení nebo SW;</span>
+<span class="sd">    pozdější reconnect za běhu hlavní smyčky neřeší.</span>
+<span class="sd">    """</span>
+    <span class="n">wifi</span><span class="o">.</span><span class="n">active</span><span class="p">(</span><span class="kc">True</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">wifi</span><span class="o">.</span><span class="n">isconnected</span><span class="p">():</span>
+        <span class="k">return</span> <span class="kc">True</span>
+
+    <span class="n">oled</span><span class="o">.</span><span class="n">fill</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+    <span class="n">oled</span><span class="o">.</span><span class="n">text</span><span class="p">(</span><span class="s2">"Connecting WiFi"</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+    <span class="n">oled</span><span class="o">.</span><span class="n">text</span><span class="p">(</span><span class="s2">"SW: skip"</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">16</span><span class="p">)</span>
+    <span class="n">oled</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+
+    <span class="n">wifi</span><span class="o">.</span><span class="n">connect</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">SSID</span><span class="p">,</span> <span class="n">config</span><span class="o">.</span><span class="n">PSWD</span><span class="p">)</span>
+
+    <span class="k">while</span> <span class="ow">not</span> <span class="n">wifi</span><span class="o">.</span><span class="n">isconnected</span><span class="p">():</span>
+        <span class="c1"># SW je aktivní v nule; odpojení zabrání dalším pokusům této funkce.</span>
+        <span class="k">if</span> <span class="n">sw</span><span class="o">.</span><span class="n">value</span><span class="p">()</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="n">wifi</span><span class="o">.</span><span class="n">disconnect</span><span class="p">()</span>  
+
+            <span class="c1"># Nepředávat stále držený stisk do obsluhy hlavní aplikace.</span>
+            <span class="k">while</span> <span class="n">sw</span><span class="o">.</span><span class="n">value</span><span class="p">()</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="n">time</span><span class="o">.</span><span class="n">sleep_ms</span><span class="p">(</span><span class="mi">20</span><span class="p">)</span>
+
+            <span class="k">return</span> <span class="kc">False</span>
+
+        <span class="n">time</span><span class="o">.</span><span class="n">sleep_ms</span><span class="p">(</span><span class="mi">20</span><span class="p">)</span>
+
+    <span class="k">return</span> <span class="kc">True</span></div>
+
+
+
+<div class="viewcode-block" id="main">
+<a class="viewcode-back" href="../index.html#main.main">[dokumentace]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">():</span>
+<span class="w">    </span><span class="sd">"""Spustí inicializaci a nekonečnou smyčku monitoru skleníku.</span>
+
+<span class="sd">    Vytvoří I²C na GP4/GP5, ověří očekávané adresy a inicializuje</span>
+<span class="sd">    ovladače OLED a BME280. Relé na GP27 uvede do vypnutého stavu.</span>
+<span class="sd">    CLK, DT a SW na GP10, GP11 a GP12 jsou vstupy s pull-up.</span>
+
+<span class="sd">    Po připojení Wi-Fi nebo jejím přeskočení provede první měření.</span>
+<span class="sd">    Hlavní smyčka následně zajišťuje:</span>
+
+<span class="sd">    * otevření SET změnou CLK a úpravu prahu podle DT;</span>
+<span class="sd">    * potvrzení přes SW a reset prahu mimo SET na 25 °C;</span>
+<span class="sd">    * čtení ``temperature, humidity, pressure, _`` po uplynutí 5000 ms;</span>
+<span class="sd">    * zapnutí při T &gt;= práh, vypnutí při T &lt;= práh - 0,5 °C;</span>
+<span class="sd">    * aktualizaci OLED a podmíněný HTTP upload po novém měření.</span>
+
+<span class="sd">    Mezi hranicemi hystereze zachová poslední stav relé. V režimu SET</span>
+<span class="sd">    se pracuje s posledními hodnotami a řízení relé se nevyhodnocuje.</span>
+<span class="sd">    Práh se neukládá do flash; restart obnoví výchozí hodnotu.</span>
+
+<span class="sd">    :returns: Za běžného provozu se nevrací. Po Ctrl+C v hlavním</span>
+<span class="sd">              bloku ``try`` a úspěšném úklidu skončí s ``None``.</span>
+<span class="sd">    :raises OSError: Při chybějící očekávané I²C adrese nebo další</span>
+<span class="sd">                     neošetřené chybě periferie/sítě.</span>
+
+<span class="sd">    .. note::</span>
+
+<span class="sd">       Zachycená výjimka HTTP se vypíše do konzole a odpověď se uzavře</span>
+<span class="sd">       ve ``finally``. HTTP stav a tělo odpovědi se zatím nevyhodnocují.</span>
+<span class="sd">       ``field1``, ``field2`` a ``field3`` obsahují T, RH a tlak.</span>
+
+<span class="sd">       Úklid vnějšího ``finally`` postupně vypne relé, vymaže OLED</span>
+<span class="sd">       a odpojí Wi-Fi. Chyby inicializace před vstupem do ``try`` jím</span>
+<span class="sd">       nejsou pokryty. Chyba při čištění OLED může zabránit odpojení sítě.</span>
+<span class="sd">    """</span>
+    <span class="c1"># Stávající rychlost 1 MHz; SH1106 specifikuje nejvýše 400 kHz.</span>
+    <span class="n">i2c</span> <span class="o">=</span> <span class="n">I2C</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">sda</span><span class="o">=</span><span class="n">Pin</span><span class="p">(</span><span class="mi">4</span><span class="p">),</span> <span class="n">scl</span><span class="o">=</span><span class="n">Pin</span><span class="p">(</span><span class="mi">5</span><span class="p">),</span> <span class="n">freq</span><span class="o">=</span><span class="mi">1_000_000</span><span class="p">)</span>
+
+    <span class="c1"># Vytvoření WLAN ještě nezahajuje připojování.</span>
+    <span class="n">wifi</span> <span class="o">=</span> <span class="n">network</span><span class="o">.</span><span class="n">WLAN</span><span class="p">(</span><span class="n">network</span><span class="o">.</span><span class="n">STA_IF</span><span class="p">)</span>
+
+    <span class="c1"># Sken ověřuje odpověď adresy, nikoli identitu připojeného čipu.</span>
+    <span class="n">adresses</span> <span class="o">=</span> <span class="n">i2c</span><span class="o">.</span><span class="n">scan</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">BME280_ADDRESS</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">adresses</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">OSError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"BME280 at </span><span class="si">{</span><span class="n">BME280_ADDRESS</span><span class="si">:</span><span class="s2">#04x</span><span class="si">}</span><span class="s2"> was not detected"</span><span class="p">)</span>
+    <span class="k">elif</span> <span class="n">OLED_ADDRESS</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">adresses</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">OSError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"OLED at </span><span class="si">{</span><span class="n">OLED_ADDRESS</span><span class="si">:</span><span class="s2">#04x</span><span class="si">}</span><span class="s2"> was not detected"</span><span class="p">)</span>
+
+    <span class="c1"># Konstruktor vyžaduje konkrétní školní verzi ovladače.</span>
+    <span class="n">oled</span> <span class="o">=</span> <span class="n">SH1106_I2C</span><span class="p">(</span><span class="n">i2c</span><span class="p">)</span>
+
+    <span class="c1"># BME280 vrací teplotu, RH, tlak a odhad výšky; výšku zde ignorujeme.</span>
+    <span class="n">sensor</span> <span class="o">=</span> <span class="n">BME280</span><span class="p">(</span><span class="n">i2c</span><span class="p">)</span>
+
+    <span class="c1"># Kód předpokládá relé aktivní v logické 1; vypnutí = 0.</span>
+    <span class="n">relay</span> <span class="o">=</span> <span class="n">Pin</span><span class="p">(</span><span class="mi">27</span><span class="p">,</span> <span class="n">Pin</span><span class="o">.</span><span class="n">OUT</span><span class="p">)</span>
+    <span class="n">relay</span><span class="o">.</span><span class="n">value</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+    <span class="n">fanStatus</span> <span class="o">=</span> <span class="s2">"OFF"</span>
+
+    <span class="c1"># Kontakty enkodéru a SW se čtou proti zemi s interním pull-up.</span>
+    <span class="n">clk</span> <span class="o">=</span> <span class="n">Pin</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="n">Pin</span><span class="o">.</span><span class="n">IN</span><span class="p">,</span> <span class="n">Pin</span><span class="o">.</span><span class="n">PULL_UP</span><span class="p">)</span>
+    <span class="n">dt</span> <span class="o">=</span> <span class="n">Pin</span><span class="p">(</span><span class="mi">11</span><span class="p">,</span> <span class="n">Pin</span><span class="o">.</span><span class="n">IN</span><span class="p">,</span> <span class="n">Pin</span><span class="o">.</span><span class="n">PULL_UP</span><span class="p">)</span>  
+    <span class="n">sw</span> <span class="o">=</span> <span class="n">Pin</span><span class="p">(</span><span class="mi">12</span><span class="p">,</span> <span class="n">Pin</span><span class="o">.</span><span class="n">IN</span><span class="p">,</span> <span class="n">Pin</span><span class="o">.</span><span class="n">PULL_UP</span><span class="p">)</span> 
+    <span class="n">threshold</span> <span class="o">=</span> <span class="mi">25</span> 
+    <span class="n">step</span> <span class="o">=</span> <span class="mf">0.5</span>  
+
+    <span class="c1"># Předchozí CLK slouží k detekci obou změn, nejen sestupné hrany.</span>
+    <span class="n">last_clk</span> <span class="o">=</span> <span class="n">clk</span><span class="o">.</span><span class="n">value</span><span class="p">()</span>  
+                           
+    <span class="k">try</span><span class="p">:</span>
+
+        <span class="c1"># Proběhne jednou před měřicí smyčkou; SW umožní provoz bez sítě.</span>
+        <span class="n">connected</span> <span class="o">=</span> <span class="n">connect_wifi</span><span class="p">(</span><span class="n">wifi</span><span class="p">,</span> <span class="n">oled</span><span class="p">,</span> <span class="n">sw</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">connected</span><span class="p">:</span>
+            <span class="nb">print</span><span class="p">(</span><span class="s2">"WiFi connected:"</span><span class="p">,</span> <span class="n">wifi</span><span class="o">.</span><span class="n">ifconfig</span><span class="p">()[</span><span class="mi">0</span><span class="p">])</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="nb">print</span><span class="p">(</span><span class="s2">"Continuing without WiFi"</span><span class="p">)</span>
+        
+        <span class="c1"># První měření proběhne ihned po připojení/přeskočení Wi-Fi.</span>
+        <span class="nb">print</span><span class="p">(</span><span class="s2">"Reading BME280; press Ctrl+C to stop."</span><span class="p">)</span>
+                    
+        <span class="n">last_read</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">ticks_ms</span><span class="p">()</span>    
+        <span class="n">temperature</span><span class="p">,</span> <span class="n">humidity</span><span class="p">,</span> <span class="n">pressure</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">sensor</span><span class="o">.</span><span class="n">read_values</span><span class="p">()</span>  
+        
+        <span class="k">if</span> <span class="n">temperature</span> <span class="o">&gt;=</span> <span class="n">threshold</span><span class="p">:</span>
+            <span class="n">relay</span><span class="o">.</span><span class="n">value</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+            <span class="n">fanStatus</span> <span class="o">=</span> <span class="s2">"FAN ON"</span>
+        <span class="k">elif</span> <span class="n">temperature</span> <span class="o">&lt;=</span> <span class="n">threshold</span> <span class="o">-</span> <span class="n">FAN_HYSTERESIS</span><span class="p">:</span>
+            <span class="n">relay</span><span class="o">.</span><span class="n">value</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+            <span class="n">fanStatus</span> <span class="o">=</span> <span class="s2">"FAN OFF"</span>
+        
+        <span class="n">display</span><span class="p">(</span><span class="n">oled</span><span class="p">,</span><span class="n">temperature</span><span class="p">,</span> <span class="n">humidity</span><span class="p">,</span> <span class="n">pressure</span><span class="p">,</span> <span class="n">fanStatus</span><span class="p">,</span> <span class="n">threshold</span><span class="p">)</span>  
+
+        <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+            
+            <span class="c1"># Dotazování enkodéru; během blokujících operací se piny nečtou.</span>
+            <span class="n">now_clk</span> <span class="o">=</span> <span class="n">clk</span><span class="o">.</span><span class="n">value</span><span class="p">()</span>
+
+            <span class="c1"># Libovolná změna CLK otevře SET.</span>
+            <span class="k">if</span> <span class="n">now_clk</span> <span class="o">!=</span> <span class="n">last_clk</span><span class="p">:</span>
+                
+                <span class="c1"># Vnořený SET blokuje čtení BME280, upload i řízení relé.</span>
+                <span class="k">while</span> <span class="n">sw</span><span class="o">.</span><span class="n">value</span><span class="p">()</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+                    <span class="c1"># Obnovit CLK i uvnitř SET, aby se zachytil další pohyb.</span>
+                    <span class="n">now_clk</span> <span class="o">=</span> <span class="n">clk</span><span class="o">.</span><span class="n">value</span><span class="p">()</span>
+                    
+                    <span class="k">if</span> <span class="n">now_clk</span> <span class="o">!=</span> <span class="n">last_clk</span><span class="p">:</span>
+                        <span class="c1"># Směr určuje DT vůči předchozímu CLK.</span>
+                        <span class="c1"># Jedna hrana nemusí být jedno mechanické cvaknutí;</span>
+                        <span class="c1"># úplné dekódování kvadratury a zákmitů zde není.</span>
+                        <span class="k">if</span> <span class="n">dt</span><span class="o">.</span><span class="n">value</span><span class="p">()</span> <span class="o">==</span> <span class="n">last_clk</span><span class="p">:</span>                                          
+                            <span class="n">threshold</span> <span class="o">+=</span> <span class="n">step</span>                                        
+                        <span class="k">else</span><span class="p">:</span>                                        
+                            <span class="n">threshold</span> <span class="o">-=</span> <span class="n">step</span>                                        
+                        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Threshold: </span><span class="si">{</span><span class="n">threshold</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> C"</span><span class="p">)</span>
+                        <span class="n">display</span><span class="p">(</span><span class="n">oled</span><span class="p">,</span> <span class="n">temperature</span><span class="p">,</span> <span class="n">humidity</span><span class="p">,</span> <span class="n">pressure</span><span class="p">,</span> <span class="s2">"THRESHOLD SETTING"</span><span class="p">,</span> <span class="n">threshold</span><span class="p">)</span>
+                    <span class="c1"># Zapamatovat stav pro další detekci změny.</span>
+                    <span class="n">last_clk</span> <span class="o">=</span> <span class="n">now_clk</span>
+                    
+                    <span class="c1"># Potvrzení SW; následuje čekání na uvolnění tlačítka.</span>
+                    <span class="c1"># Krátký stisk mezi kontrolami může opustit while přímo;</span>
+                    <span class="c1"># výslednou odezvu je třeba ověřit na hardwaru.</span>
+                    <span class="k">if</span> <span class="n">sw</span><span class="o">.</span><span class="n">value</span><span class="p">()</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                        <span class="n">display</span><span class="p">(</span><span class="n">oled</span><span class="p">,</span> <span class="n">temperature</span><span class="p">,</span> <span class="n">humidity</span><span class="p">,</span> <span class="n">pressure</span><span class="p">,</span> <span class="s2">"THRESHOLD SET"</span><span class="p">,</span> <span class="n">threshold</span><span class="p">)</span>       
+                        <span class="nb">print</span><span class="p">(</span><span class="s2">"Threshold set!"</span><span class="p">)</span>
+                        <span class="k">while</span> <span class="n">sw</span><span class="o">.</span><span class="n">value</span><span class="p">()</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                            <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+                        <span class="k">break</span>
+            <span class="c1"># Stávající 100ms čekání omezuje rychlost dotazování mimo SET.</span>
+            <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mf">0.1</span><span class="p">)</span>        
+            <span class="c1"># Zapamatovat poslední odečtený CLK pro další průchod.</span>
+            <span class="n">last_clk</span> <span class="o">=</span> <span class="n">now_clk</span>
+
+            <span class="c1"># SW mimo SET resetuje práh; při držení se reset může opakovat.</span>
+            <span class="k">if</span> <span class="n">sw</span><span class="o">.</span><span class="n">value</span><span class="p">()</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="n">threshold</span> <span class="o">=</span> <span class="mi">25</span>
+                <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Threshold reset: </span><span class="si">{</span><span class="n">threshold</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> C"</span><span class="p">)</span>
+                <span class="n">display</span><span class="p">(</span><span class="n">oled</span><span class="p">,</span><span class="n">temperature</span><span class="p">,</span> <span class="n">humidity</span><span class="p">,</span> <span class="n">pressure</span><span class="p">,</span> <span class="s2">"RESET THRESHOLD"</span><span class="p">,</span> <span class="n">threshold</span><span class="p">)</span>
+                <span class="n">time</span><span class="o">.</span><span class="n">sleep_ms</span><span class="p">(</span><span class="mi">300</span><span class="p">)</span>                   
+
+            <span class="c1"># ticks_diff správně zpracuje přetečení čítače ticks_ms.</span>
+            <span class="c1"># Čas měření je kontrolován až po obsluze SET a čekání.</span>
+            <span class="n">now</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">ticks_ms</span><span class="p">()</span>
+            <span class="n">newReading</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">ticks_diff</span><span class="p">(</span><span class="n">now</span><span class="p">,</span> <span class="n">last_read</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="n">READ_INTERVAL_MS</span>
+            <span class="k">if</span> <span class="n">newReading</span><span class="p">:</span>
+                <span class="n">temperature</span><span class="p">,</span> <span class="n">humidity</span><span class="p">,</span> <span class="n">pressure</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">sensor</span><span class="o">.</span><span class="n">read_values</span><span class="p">()</span>
+                <span class="n">last_read</span> <span class="o">=</span> <span class="n">now</span>
+                
+
+            <span class="c1"># Dvě hranice hystereze; mezi nimi relé i fanStatus drží stav.</span>
+            <span class="k">if</span> <span class="n">temperature</span> <span class="o">&gt;=</span> <span class="n">threshold</span><span class="p">:</span>
+                <span class="n">relay</span><span class="o">.</span><span class="n">value</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+                <span class="n">fanStatus</span> <span class="o">=</span> <span class="s2">"FAN ON"</span>
+            <span class="k">elif</span> <span class="n">temperature</span> <span class="o">&lt;=</span> <span class="n">threshold</span> <span class="o">-</span> <span class="n">FAN_HYSTERESIS</span><span class="p">:</span>
+                <span class="n">relay</span><span class="o">.</span><span class="n">value</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+                <span class="n">fanStatus</span> <span class="o">=</span> <span class="s2">"FAN OFF"</span>
+
+            <span class="k">if</span> <span class="n">newReading</span><span class="p">:</span> 
+                <span class="n">display</span><span class="p">(</span><span class="n">oled</span><span class="p">,</span><span class="n">temperature</span><span class="p">,</span> <span class="n">humidity</span><span class="p">,</span> <span class="n">pressure</span><span class="p">,</span> <span class="n">fanStatus</span><span class="p">,</span> <span class="n">threshold</span><span class="p">)</span>
+                <span class="nb">print</span><span class="p">(</span>
+                        <span class="sa">f</span><span class="s2">"Temperature: </span><span class="si">{</span><span class="n">temperature</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> C  "</span>
+                        <span class="sa">f</span><span class="s2">"Humidity: </span><span class="si">{</span><span class="n">humidity</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> %  "</span>
+                        <span class="sa">f</span><span class="s2">"Pressure: </span><span class="si">{</span><span class="n">pressure</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> hPa"</span>
+                    <span class="p">)</span>
+
+                <span class="k">if</span> <span class="n">wifi</span><span class="o">.</span><span class="n">isconnected</span><span class="p">():</span> 
+                    <span class="n">body</span> <span class="o">=</span> <span class="p">(</span>
+                            <span class="sa">f</span><span class="s2">"api_key=</span><span class="si">{</span><span class="n">config</span><span class="o">.</span><span class="n">THINGSPEAK_WRITE_API_KEY</span><span class="si">}</span><span class="s2">"</span>
+                            <span class="sa">f</span><span class="s2">"&amp;field1=</span><span class="si">{</span><span class="n">temperature</span><span class="si">}</span><span class="s2">"</span>
+                            <span class="sa">f</span><span class="s2">"&amp;field2=</span><span class="si">{</span><span class="n">humidity</span><span class="si">}</span><span class="s2">"</span>
+                            <span class="sa">f</span><span class="s2">"&amp;field3=</span><span class="si">{</span><span class="n">pressure</span><span class="si">}</span><span class="s2">"</span>
+                        <span class="p">)</span>
+                    <span class="n">response</span> <span class="o">=</span> <span class="kc">None</span>
+                    <span class="k">try</span><span class="p">:</span>
+                        <span class="c1"># Synchronní HTTP může odložit enkodér i další měření.</span>
+                        <span class="n">response</span> <span class="o">=</span> <span class="n">urequests</span><span class="o">.</span><span class="n">post</span><span class="p">(</span>
+                         
+                            <span class="n">API_URL</span><span class="p">,</span>
+                            <span class="n">data</span><span class="o">=</span><span class="n">body</span><span class="p">,</span>
+                            <span class="n">headers</span><span class="o">=</span><span class="p">{</span><span class="s2">"Content-Type"</span><span class="p">:</span> <span class="s2">"application/x-www-form-urlencoded"</span><span class="p">},)</span>
+                        
+                    <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
+                        <span class="nb">print</span><span class="p">(</span><span class="s2">"Upload failed:"</span><span class="p">,</span> <span class="n">error</span><span class="p">)</span>
+
+                    <span class="k">finally</span><span class="p">:</span>
+                        <span class="k">if</span> <span class="n">response</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                            <span class="n">response</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+   
+    <span class="k">except</span> <span class="ne">KeyboardInterrupt</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">Program stopped. Exiting..."</span><span class="p">)</span>
+
+    <span class="k">finally</span><span class="p">:</span>
+        <span class="c1"># Úklid běží při opuštění try, včetně neošetřené výjimky.</span>
+        <span class="n">relay</span><span class="o">.</span><span class="n">value</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+        <span class="n">oled</span><span class="o">.</span><span class="n">fill</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+        <span class="n">oled</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+        <span class="n">wifi_utils</span><span class="o">.</span><span class="n">disconnect</span><span class="p">(</span><span class="n">wifi</span><span class="p">)</span></div>
+
+
+<span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
+    <span class="n">main</span><span class="p">()</span>
+</pre></div>
+
+          </div>
+          
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+<h1 class="logo"><a href="../index.html">smart-greenhouse-project</a></h1>
+
+
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="../search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="OK" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigace</h3>
+
+<div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="../index.html">Documentation overview</a><ul>
+  <li><a href="index.html">Kód modulu</a><ul>
+  </ul></li>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+    <div class="footer">
+      &#169;2026, Matouš Huczala, Pavel Hroch, Jerguš Gecík.
+      
+      |
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
+      
+    </div>
+
+    
+
+    
+  </body>
+</html>
