@@ -45,13 +45,11 @@ flowchart TD
 ```
 
 ## Spuštění
-
-1. Nahrajte firmware MicroPython pro **Raspberry Pi Pico W**. Skutečně použitá a otestovaná verze: **DOPLNIT**. V REPL ji zjistíte pomocí `import sys; print(sys.implementation)` a `import os; print(os.uname())`.
-2. S vypnutým napájením zapojte komponenty podle schématu. Potom připojte Pico datovým USB kabelem.
-3. Na Pico přeneste přiložené `main.py`, `bme280.py`, `sh1106.py` a `wifi_utils.py`. Závislost `urequests` musí být dostupná v použité instalaci. Původ ovladačů a údaje k ověření jsou v [přehledu knihoven](KNIHOVNY.md).
-4. Zkopírujte `config.example.py` na Pico jako `config.py` a soukromě doplňte `SSID` a `PSWD`. Importy konfigurace a knihoven musí fungovat i při provozu bez Wi-Fi.
-5. Pro ThingSpeak vytvořte kanál s poli 1 = teplota [°C], 2 = relativní vlhkost [%], 3 = tlak [hPa]. Do soukromého `config.py` doplňte `THINGSPEAK_WRITE_API_KEY`; přiložený `main.py` již čte tento údaj z konfigurace.
-6. Spusťte `main.py` v MicroPython REPL. Po uložení pod tímto názvem se program spouští i při restartu Pica. Konzole vypisuje měření a změny prahu.
+1. S vypnutým napájením zapojte komponenty podle schématu. Potom připojte Pico datovým USB kabelem.
+2. Na Pico přeneste přiložené `main.py`, `bme280.py`, `sh1106.py` a `wifi_utils.py`. Závislost `urequests` musí být dostupná v použité instalaci. Původ ovladačů a údaje k ověření jsou v [přehledu knihoven](KNIHOVNY.md).
+3. Zkopírujte `config.example.py` na Pico jako `config.py` a soukromě doplňte `SSID` a `PSWD`. Importy konfigurace a knihoven musí fungovat i při provozu bez Wi-Fi.
+4. Pro ThingSpeak vytvořte kanál s poli 1 = teplota [°C], 2 = relativní vlhkost [%], 3 = tlak [hPa]. Do soukromého `config.py` doplňte `THINGSPEAK_WRITE_API_KEY`; přiložený `main.py` již čte tento údaj z konfigurace.
+5. Spusťte `main.py` v MicroPython REPL. Po uložení pod tímto názvem se program spouští i při restartu Pica. Konzole vypisuje měření a změny prahu.
 
 ## Obsluha
 
