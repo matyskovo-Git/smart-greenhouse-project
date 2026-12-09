@@ -18,3 +18,4 @@
 - <https://dratek.cz/docs/produkty/0/91/1469214547.pdf>
 - <https://dratek.cz/docs/produkty/1/1659/1500635991.pdf>
 - <https://dratek.cz/docs/produkty/1/1551/1527497643.pdf>
+- <https://dratek.cz/docs/produkty/1/1941/1420496437s.pdf>
