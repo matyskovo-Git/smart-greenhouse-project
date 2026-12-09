@@ -15,7 +15,6 @@
 
 - [Pico W – datasheet a pinout](https://datasheets.raspberrypi.com/picow/pico-w-datasheet.pdf)
 - [BME280 – datasheet senzoru Bosch](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf)
-- [SH1106 – datasheet řadiče](https://www.pololu.com/file/0J1813/SH1106.pdf)
 - <https://dratek.cz/docs/produkty/0/91/1469214547.pdf>
 - <https://dratek.cz/docs/produkty/1/1659/1500635991.pdf>
 - <https://dratek.cz/docs/produkty/1/1551/1527497643.pdf>
