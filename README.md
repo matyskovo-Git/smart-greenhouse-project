@@ -6,9 +6,9 @@ Týmový projekt DE2 pro Raspberry Pi Pico W a MicroPython. BME280 měří teplo
 
 | Člen týmu | Konkrétní přínos |
 | --- | --- |
-| Pavel Hroch |  |
-| Jerguš Gecík |  |
-| Matouš Huczala |  |
+| Pavel Hroch | Technická podpora |
+| Jerguš Gecík | Bug fixing |
+| Matouš Huczala | zpráva GitHubu a kódování |
 
 ## Hardware a zapojení
 
