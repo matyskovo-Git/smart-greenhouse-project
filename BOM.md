@@ -1,7 +1,7 @@
 # Seznam součástek (BOM)
 
-| Součástka | Počet | Parametry / účel | Údaj k ověření |
-| --- | ---: | --- | --- |
+| Součástka | Počet | Parametry / účel |
+| --- | ---: | --- | 
 | Raspberry Pi Pico W | 1 | RP2040, MicroPython, řízení a Wi-Fi | 
 | Modul BME280 | 1 | I²C, adresa 0x76; teplota, RH, tlak; napájení modulu 3,3 V | 
 | OLED s řadičem SH1106 | 1 | I²C, adresa 0x3C; napájení 3,3 V; ovladač používá 128 × 64 | 
