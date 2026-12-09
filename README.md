@@ -6,9 +6,9 @@ Týmový projekt předmětu DE2 pro Raspberry Pi Pico W a MicroPython. BME280 m�
 
 | Člen týmu | Role a zpracované části |
 | --- | --- |
-| Pavel Hroch | |
-| Jerguš Gecík | |
-| Matouš Huczala | |
+| Pavel Hroch | Technická podpora|
+| Jerguš Gecík | Bug fixing|
+| Matouš Huczala | Hlavní vývoj|
 
 ### Aktuální postup 
 
