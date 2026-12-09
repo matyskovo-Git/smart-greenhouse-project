@@ -8,7 +8,7 @@
 | `network` | WLAN, připojení a stav sítě | Součást portu MicroPython |
 | `bme280` | `BME280(i2c)`, `read_values()` | školní ovladač BME280, úpravy Tomas Fryza |
 | `sh1106` | `SH1106_I2C(i2c)`, framebuffer a `show()` | MicroPython SH1106 OLED driver, Tomas Fryza |
-| `urequests` | HTTPS POST a uzavření odpovědi | **DOPLNIT skutečný balíček/verzi a jeho licenci**; může být instalovaný zvlášť |
+| `urequests` | HTTPS POST a uzavření odpovědi |
 | `wifi_utils` | V aplikaci `disconnect(wifi)`; dále nabízí `connect`, `connect_async`, `print_status` | školní pomocný modul pro Wi-Fi, úpravy Tomas Fryza|
 | `framebuf`, `utime` | Framebuffer a časování v ovladači OLED | Součást MicroPython |
 | `gc` | Správa paměti ve Wi-Fi pomocném modulu | Součást MicroPython |
