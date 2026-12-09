@@ -190,7 +190,7 @@ def main():
                 if wifi.isconnected(): 
                     body = (
                      
-                            f"api_key={"QO057P79PKMMZJ7P"}"
+                            f"api_key={"API_KEY"}"
                             f"&field1={temperature}"
                             f"&field2={humidity}"
                             f"&field3={pressure}"
