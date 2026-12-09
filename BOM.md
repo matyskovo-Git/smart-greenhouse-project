@@ -9,7 +9,7 @@
 | Jednokanálový reléový modul | 1 | Cívka 5 V, IN řízen GP27, využity COM a NO |
 | Stejnosměrný ventilátor | 1 | 5 V, spínaný reléovým kontaktem | 
 | Propojovací vodiče | sada | Signály, napájení, společná zem | 
-| USB datový kabel a zdroj / počítač | 1 sada | Napájení Pica přes USB a programování |
+| USB datový kabel a zdroj / počítač | 1 | Napájení Pica přes USB a programování |
 
 ## Podklady
 
