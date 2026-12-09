@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+
+<html lang="cs" data-content_root="./">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>smart-greenhouse-project documentation &#8212; Dokumentace pro smart-greenhouse-project 1.</title>
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="_static/alabaster.css?v=27fed22d" />
+    <script src="_static/documentation_options.js?v=8ae76271"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/translations.js?v=22e1c300"></script>
+    <link rel="index" title="Rejstřík" href="genindex.html" />
+    <link rel="search" title="Vyhledávání" href="search.html" />
+   
+  <link rel="stylesheet" href="_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <section id="smart-greenhouse-project-documentation">
+<h1>smart-greenhouse-project documentation<a class="headerlink" href="#smart-greenhouse-project-documentation" title="Link to this heading">¶</a></h1>
+<div class="toctree-wrapper compound">
+</div>
+<p id="module-main">Měření prostředí a řízení ventilátoru chytrého skleníku.</p>
+<p>Aplikace pro Raspberry Pi Pico W s MicroPythonem používá BME280, OLED
+SH1106, otočný enkodér a relé. Naměřené hodnoty volitelně odesílá na
+ThingSpeak. Půdní sonda není součástí této verze.</p>
+<section id="rozdeleni-odpovednosti">
+<h2>Rozdělení odpovědností<a class="headerlink" href="#rozdeleni-odpovednosti" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p><a class="reference internal" href="#main.display" title="main.display"><code class="xref py py-func docutils literal notranslate"><span class="pre">display()</span></code></a> formátuje a odesílá obraz na OLED.</p></li>
+<li><p><a class="reference internal" href="#main.connect_wifi" title="main.connect_wifi"><code class="xref py py-func docutils literal notranslate"><span class="pre">connect_wifi()</span></code></a> připojuje síť s možností přeskočení tlačítkem SW.</p></li>
+<li><p><a class="reference internal" href="#module-main" title="main"><code class="xref py py-func docutils literal notranslate"><span class="pre">main()</span></code></a> inicializuje periferie a obsluhuje měření, SET a relé.</p></li>
+</ul>
+</section>
+<section id="nastaveni">
+<h2>Nastavení<a class="headerlink" href="#nastaveni" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">READ_INTERVAL_MS</span></code> je 5000 ms, <code class="docutils literal notranslate"><span class="pre">FAN_HYSTERESIS</span></code> je 0,5 °C.
+Výchozí teplotní práh je 25 °C a krok nastavování 0,5 °C.
+BME280 je očekáván na adrese 0x76 a OLED na 0x3C. Adresové konstanty
+slouží ke kontrole skenu; adresy samotných ovladačů určuje jejich implementace.
+Zapojení používá GP4/GP5 pro I²C, GP10/GP11/GP12 pro CLK/DT/SW
+a GP27 pro relé aktivní při logické 1.</p>
+</section>
+<section id="casovani-a-omezeni">
+<h2>Časování a omezení<a class="headerlink" href="#casovani-a-omezeni" title="Link to this heading">¶</a></h2>
+<p>Program je synchronní. Vnořený režim SET pozastaví nové měření, upload
+i vyhodnocení relé. Přenos OLED, HTTP a explicitní čekání mohou odložit
+obsluhu enkodéru. Zamýšlený interval čtení není časovou zárukou.
+I²C je v této verzi nastaveno na 1 MHz, nad specifikací 400 kHz SH1106.
+Po výpadku sítě není implementováno automatické opětovné připojení.</p>
+</section>
+<section id="konfigurace">
+<h2>Konfigurace<a class="headerlink" href="#konfigurace" title="Link to this heading">¶</a></h2>
+<p>Soukromý modul <code class="docutils literal notranslate"><span class="pre">config</span></code> poskytuje <code class="docutils literal notranslate"><span class="pre">SSID</span></code>, <code class="docutils literal notranslate"><span class="pre">PSWD</span></code>
+a <code class="docutils literal notranslate"><span class="pre">THINGSPEAK_WRITE_API_KEY</span></code>. Importuje se i při provozu bez Wi-Fi.
+Vyžadovány jsou odpovídající školní ovladače <code class="docutils literal notranslate"><span class="pre">bme280</span></code>, <code class="docutils literal notranslate"><span class="pre">sh1106</span></code>
+a <code class="docutils literal notranslate"><span class="pre">wifi_utils</span></code> a dostupný modul <code class="docutils literal notranslate"><span class="pre">urequests</span></code>.</p>
+<p>Sphinx načítá tento modul pomocí autodoc se zástupnými MicroPython importy.
+Import sám periférie neinicializuje; aplikaci spouští až volání <a class="reference internal" href="#module-main" title="main"><code class="xref py py-func docutils literal notranslate"><span class="pre">main()</span></code></a>.</p>
+</section>
+<dl class="py function">
+<dt class="sig sig-object py" id="main.display">
+<span class="sig-prename descclassname"><span class="pre">main.</span></span><span class="sig-name descname"><span class="pre">display</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">oled</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">temperature</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">humidity</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pressure</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">status</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">threshold</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/main.html#display"><span class="viewcode-link"><span class="pre">[zdroj]</span></span></a><a class="headerlink" href="#main.display" title="Link to this definition">¶</a></dt>
+<dd><p>Překreslí OLED posledními hodnotami, stavem a teplotním prahem.</p>
+<p>Vymaže framebuffer a zapíše pět textových řádků na souřadnice
+y = 0, 12, 24, 36 a 48. Čísla formátuje na jedno desetinné místo.
+Metoda <code class="docutils literal notranslate"><span class="pre">show()</span></code> odešle obraz synchronně přes I²C.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parametry<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>oled</strong> – Inicializovaný ovladač s metodami <code class="docutils literal notranslate"><span class="pre">fill</span></code>, <code class="docutils literal notranslate"><span class="pre">text</span></code> a <code class="docutils literal notranslate"><span class="pre">show</span></code>.</p></li>
+<li><p><strong>temperature</strong> (<em>float</em>) – Teplota ve °C.</p></li>
+<li><p><strong>humidity</strong> (<em>float</em>) – Relativní vlhkost vzduchu v procentech.</p></li>
+<li><p><strong>pressure</strong> (<em>float</em>) – Atmosférický tlak v hPa podle použitého ovladače.</p></li>
+<li><p><strong>status</strong> (<em>str</em>) – Stav ventilátoru nebo hlášení režimu SET/reset.</p></li>
+<li><p><strong>threshold</strong> (<em>float</em>) – Nastavený teplotní práh ve °C.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Vrací<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">None</span></code>.</p>
+</dd>
+<dt class="field-odd">Vyvolá<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>OSError</strong> – Při chybě přenosu I²C, pokud ji ovladač vyvolá.</p>
+</dd>
+</dl>
+<div class="admonition note">
+<p class="admonition-title">Poznámka</p>
+<p>Funkce pouze zobrazuje předané hodnoty; nečte senzor ani nepřepíná
+relé. Dlouhý text může být oříznut podle šířky OLED. Po dobu
+synchronního přenosu neprobíhá dotazování enkodéru v hlavní smyčce.</p>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="main.connect_wifi">
+<span class="sig-prename descclassname"><span class="pre">main.</span></span><span class="sig-name descname"><span class="pre">connect_wifi</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">wifi</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">oled</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sw</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/main.html#connect_wifi"><span class="viewcode-link"><span class="pre">[zdroj]</span></span></a><a class="headerlink" href="#main.connect_wifi" title="Link to this definition">¶</a></dt>
+<dd><p>Připojí Pico k Wi-Fi, nebo umožní připojování přeskočit přes SW.</p>
+<p>Aktivuje WLAN a při již existujícím spojení vrátí <code class="docutils literal notranslate"><span class="pre">True</span></code>. Jinak
+zobrazí připojování a zahájí spojení podle <code class="docutils literal notranslate"><span class="pre">config.SSID</span></code>
+a <code class="docutils literal notranslate"><span class="pre">config.PSWD</span></code>. Stav sítě a SW kontroluje přibližně po 20 ms.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parametry<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>wifi</strong> – Objekt <code class="docutils literal notranslate"><span class="pre">network.WLAN</span></code> v režimu stanice.</p></li>
+<li><p><strong>oled</strong> – Inicializovaný ovladač OLED pro stavovou obrazovku.</p></li>
+<li><p><strong>sw</strong> – Vstup <code class="docutils literal notranslate"><span class="pre">Pin</span></code> s pull-up; stisk má hodnotu 0.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Vrací<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">True</span></code> při spojení; <code class="docutils literal notranslate"><span class="pre">False</span></code> po přeskočení tlačítkem.</p>
+</dd>
+<dt class="field-odd">Typ návratové hodnoty<span class="colon">:</span></dt>
+<dd class="field-odd"><p>bool</p>
+</dd>
+<dt class="field-even">Vyvolá<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>OSError</strong> – Pokud síťový nebo displejový ovladač ohlásí chybu.</p>
+</dd>
+</dl>
+<p>Při přeskočení odpojí probíhající spojení a počká na uvolnění SW,
+aby stejný stisk následně nevyvolal reset prahu. Nemá automatický
+časový limit. Při nedostupné síti čeká až na spojení nebo SW;
+pozdější reconnect za běhu hlavní smyčky neřeší.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="main.main">
+<span class="sig-prename descclassname"><span class="pre">main.</span></span><span class="sig-name descname"><span class="pre">main</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/main.html#main"><span class="viewcode-link"><span class="pre">[zdroj]</span></span></a><a class="headerlink" href="#main.main" title="Link to this definition">¶</a></dt>
+<dd><p>Spustí inicializaci a nekonečnou smyčku monitoru skleníku.</p>
+<p>Vytvoří I²C na GP4/GP5, ověří očekávané adresy a inicializuje
+ovladače OLED a BME280. Relé na GP27 uvede do vypnutého stavu.
+CLK, DT a SW na GP10, GP11 a GP12 jsou vstupy s pull-up.</p>
+<p>Po připojení Wi-Fi nebo jejím přeskočení provede první měření.
+Hlavní smyčka následně zajišťuje:</p>
+<ul class="simple">
+<li><p>otevření SET změnou CLK a úpravu prahu podle DT;</p></li>
+<li><p>potvrzení přes SW a reset prahu mimo SET na 25 °C;</p></li>
+<li><p>čtení <code class="docutils literal notranslate"><span class="pre">temperature,</span> <span class="pre">humidity,</span> <span class="pre">pressure,</span> <span class="pre">_</span></code> po uplynutí 5000 ms;</p></li>
+<li><p>zapnutí při T &gt;= práh, vypnutí při T &lt;= práh - 0,5 °C;</p></li>
+<li><p>aktualizaci OLED a podmíněný HTTP upload po novém měření.</p></li>
+</ul>
+<p>Mezi hranicemi hystereze zachová poslední stav relé. V režimu SET
+se pracuje s posledními hodnotami a řízení relé se nevyhodnocuje.
+Práh se neukládá do flash; restart obnoví výchozí hodnotu.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Vrací<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Za běžného provozu se nevrací. Po Ctrl+C v hlavním
+bloku <code class="docutils literal notranslate"><span class="pre">try</span></code> a úspěšném úklidu skončí s <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p>
+</dd>
+<dt class="field-even">Vyvolá<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>OSError</strong> – Při chybějící očekávané I²C adrese nebo další
+neošetřené chybě periferie/sítě.</p>
+</dd>
+</dl>
+<div class="admonition note">
+<p class="admonition-title">Poznámka</p>
+<p>Zachycená výjimka HTTP se vypíše do konzole a odpověď se uzavře
+ve <code class="docutils literal notranslate"><span class="pre">finally</span></code>. HTTP stav a tělo odpovědi se zatím nevyhodnocují.
+<code class="docutils literal notranslate"><span class="pre">field1</span></code>, <code class="docutils literal notranslate"><span class="pre">field2</span></code> a <code class="docutils literal notranslate"><span class="pre">field3</span></code> obsahují T, RH a tlak.</p>
+<p>Úklid vnějšího <code class="docutils literal notranslate"><span class="pre">finally</span></code> postupně vypne relé, vymaže OLED
+a odpojí Wi-Fi. Chyby inicializace před vstupem do <code class="docutils literal notranslate"><span class="pre">try</span></code> jím
+nejsou pokryty. Chyba při čištění OLED může zabránit odpojení sítě.</p>
+</div>
+</dd></dl>
+
+</section>
+
+
+          </div>
+          
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+<h1 class="logo"><a href="#">smart-greenhouse-project</a></h1>
+
+
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="OK" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigace</h3>
+
+<div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="#">Documentation overview</a><ul>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+    <div class="footer">
+      &#169;2026, Matouš Huczala, Pavel Hroch, Jerguš Gecík.
+      
+      |
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
+      
+      |
+      <a href="_sources/index.rst.txt"
+          rel="nofollow">Page source</a>
+    </div>
+
+    
+
+    
+  </body>
+</html>
