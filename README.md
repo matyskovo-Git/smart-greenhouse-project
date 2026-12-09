@@ -106,7 +106,7 @@ python -m sphinx -W --keep-going -b html docs docs/_build/html
 Ve Windows použijte aktivaci `.venv-docs\Scripts\activate`. Výsledek otevřete v `docs/_build/html/index.html`. **API se automaticky generuje z docstringů v `main.py` i přiložených ovladačích** pomocí `sphinx.ext.autodoc`; `viewcode` přidává odkazy na zdroj. Pouze MicroPython systémová rozhraní, `urequests` a soukromý `config` při sestavení zastupují mock objekty. Sestavení na počítači nevyžaduje Pico a nespouští měření ani Wi-Fi. Po změně docstringů spusťte sestavení znovu.
 
 - Poster A3 nebo větší: 
-- Video 1–2 minuty:  
+- Video 1–2 minuty: https://youtu.be/B9-yW9xrG-8 
 
 ## Soubory
 
