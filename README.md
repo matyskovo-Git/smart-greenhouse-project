@@ -117,8 +117,5 @@ Ve Windows použijte aktivaci `.venv-docs\Scripts\activate`. Výsledek otevřete
 | `main.py` | Aplikace s docstringy a komentáři; API klíč se čte ze soukromé konfigurace |
 | `bme280.py`, `sh1106.py`, `wifi_utils.py` | Převzaté školní ovladače s dokumentačním doplněním |
 | `README.md`, `BOM.md`, `KNIHOVNY.md` | Přehled, hardware a původ závislostí |
-| `config.example.py` | Vzor bez skutečných přístupových údajů |
+| `config.py` | Vzor bez skutečných přístupových údajů |
 | `docs/` | Sphinx zdroje, rozhraní funkcí, architektura a schémata |
-| `tests/TESTOVANI.md` | Postup testů a tabulky pro skutečné výsledky |
-| `PRED_ODEVZDANIM.md` | Zbývající úkoly a údaje k doplnění |
-
